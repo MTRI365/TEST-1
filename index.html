@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hallo-Button</title>
-  <meta name="claude:search" content="Eine kleine Test-Webseite mit einem grossen Hallo-Button und einer Reihe von fünf gezeichneten Bildern: Sonne, Baum, Berge, Wellen und Blume. Bei jedem Klick wechselt die Hintergrundfarbe der ganzen Seite, deren Name und Farbcode angezeigt werden. Ein einfaches HTML-, CSS- und JavaScript-Übungsbeispiel.">
+  <meta name="claude:search" content="Eine kleine Test-Webseite mit einem grossen Hallo-Button und einer Reihe von fünf gezeichneten Bildern (Sonne, Baum, Berge, Wellen, Blume) und einem Pizza-Foto. Bei jedem Klick wechselt die Hintergrundfarbe der ganzen Seite, deren Name und Farbcode angezeigt werden. Ein einfaches HTML-, CSS- und JavaScript-Übungsbeispiel.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
   <style>
@@ -36,7 +36,7 @@
     button:active { transform: translateY(6px); box-shadow: 0 4px 0 rgba(0,0,0,.25); }
     button:focus-visible { outline: 4px solid #fff; outline-offset: 6px; }
 
-    /* Die 5 Bilder: nebeneinander, auf kleinen Bildschirmen umbrechend */
+    /* Die 6 Bilder: nebeneinander, auf kleinen Bildschirmen umbrechend */
     .bilder {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
@@ -48,6 +48,7 @@
     figure img {
       width: 100%;
       aspect-ratio: 1;
+      object-fit: cover;
       display: block;
       border-radius: 20px;
       border: 4px solid #fff;
@@ -65,13 +66,14 @@
     <button id="hallo" type="button">Hallo</button>
     <p id="info">Drück den Button!</p>
 
-    <!-- Die 5 Bilder liegen im Ordner "bilder" -->
+    <!-- Die 6 Bilder liegen im Ordner "bilder" -->
     <section class="bilder">
       <figure><img src="bilder/sonne.svg" alt="Lachende Sonne"><figcaption>Sonne</figcaption></figure>
       <figure><img src="bilder/baum.svg" alt="Apfelbaum"><figcaption>Baum</figcaption></figure>
       <figure><img src="bilder/berg.svg" alt="Schneeberge"><figcaption>Berge</figcaption></figure>
       <figure><img src="bilder/welle.svg" alt="Meereswellen mit Möwen"><figcaption>Meer</figcaption></figure>
       <figure><img src="bilder/blume.svg" alt="Pinke Blume"><figcaption>Blume</figcaption></figure>
+      <figure><img src="bilder/pizza.jpg" alt="Zwei Pizzastücke und eine Dose Diet Coke"><figcaption>Pizza</figcaption></figure>
     </section>
   </main>
 
