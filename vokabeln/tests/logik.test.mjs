@@ -48,6 +48,7 @@ test("Vorschläge ohne Doppelte und ohne schwache Treffer", () => {
     { translation: "leuchtturm", match: 1 }, { translation: "der Leuchtturm", match: 0.97 }, { translation: "Quatsch", match: 0.5 }] };
   assert.deepEqual(L.vorschlaege(antwort), ["Leuchtturm", "der Leuchtturm"]);
   assert.deepEqual(L.vorschlaege({}), []);
+  assert.deepEqual(L.vorschlaege({ matches: "" }), []);
 });
 
 test("Sicherung: hin und zurück, Fremdes wird abgelehnt", () => {

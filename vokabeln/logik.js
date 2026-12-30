@@ -109,8 +109,10 @@ export function satzMit(text, wort) {
 
 /** Übersetzungsvorschläge aus der Antwort von MyMemory. */
 export function vorschlaege(antwort, anzahl = 4) {
+  // Ohne Treffer schickt der Dienst statt einer Liste einen leeren Text.
+  const treffer = Array.isArray(antwort?.matches) ? antwort.matches : [];
   const texte = [antwort?.responseData?.translatedText,
-    ...(antwort?.matches ?? []).filter((m) => m.match >= 0.95).map((m) => m.translation)];
+    ...treffer.filter((m) => m.match >= 0.95).map((m) => m.translation)];
   const gesehen = new Set();
   return texte
     .filter((t) => typeof t === "string")
