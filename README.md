@@ -1,5 +1,4 @@
-# Test-Webseite: Hallo-Button
+# Übungsseiten
 
-Eine kleine Übungsseite: ein grosser „Hallo“-Button, der bei jedem Klick die Hintergrundfarbe wechselt, und darunter fünf selbst gezeichnete Bilder (SVG) und ein Pizza-Foto im Ordner `bilder/`.
-
-Ansehen: `index.html` im Browser öffnen.
+- **[Vokabeln](https://mtri365.github.io/TEST-1/vokabeln/)**: Web-App fürs iPhone, um Wörter aus Büchern und Filmen zu merken, zu übersetzen und spielerisch zu lernen. Details in [vokabeln/README.md](vokabeln/README.md).
+- **[Hallo-Button](https://mtri365.github.io/TEST-1/)**: ein großer Button, der bei jedem Klick die Hintergrundfarbe wechselt, darunter fünf gezeichnete Bilder (SVG) und ein Pizza-Foto aus `bilder/`.
