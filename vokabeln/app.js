@@ -1,6 +1,8 @@
 import * as L from "./logik.js";
-import { PAKETE } from "./pakete.js";
+import { ausPaket, PAKETE } from "./pakete.js";
 import { Abgleichfehler, ORT, pruefeZugang, gleicheAb } from "./abgleich.js";
+
+/* global DARSTELLUNG, darstellung, stelleDar -- aus darstellung.js */
 
 const SPRACHEN = {
   en: ["Englisch", "en-US"], de: ["Deutsch", "de-DE"], fr: ["Französisch", "fr-FR"], es: ["Spanisch", "es-ES"],
@@ -14,6 +16,7 @@ const SPIELE = [
   { id: "auswahl", titel: "Auswählen", text: "Eine von vier Antworten stimmt", symbol: "✅", min: 4, laenge: 10 },
   { id: "hoeren", titel: "Hören", text: "Anhören und Bedeutung erkennen", symbol: "🎧", min: 4, laenge: 10 },
   { id: "schreiben", titel: "Schreiben", text: "Das fremde Wort eintippen", symbol: "✍️", min: 1, laenge: 10 },
+  { id: "erklaerung", titel: "Erraten", text: "Erklärung lesen, englisches Wort finden", symbol: "💡", min: 4, laenge: 10, nur: (w) => erklaerungVon(w) },
   { id: "paare", titel: "Paare finden", text: "Wort und Übersetzung verbinden", symbol: "🧠", min: 4, laenge: 6 },
 ];
 
@@ -52,6 +55,7 @@ function hinzufuegen(woerter) {
   speichern();
   // Bittet Safari, die Wörter auch bei knappem Speicher nicht zu löschen.
   navigator.storage?.persist?.().catch(() => {});
+  ergaenzeErklaerungen();
   return neue.length;
 }
 
@@ -124,6 +128,51 @@ async function uebersetze(text, von, nach) {
   return L.vorschlaege(json);
 }
 
+// ---------- Erklärungen ----------
+
+/** Eigene Erklärung oder die aus dem Paket, für Wörter aus der Zeit vor den Erklärungen. */
+const erklaerungVon = (w) => w.erklaerung ?? ausPaket(w)?.erklaerung ?? "";
+function notizVon(w) {
+  const paket = ausPaket(w)?.notiz ?? "";
+  return paket.startsWith(w.notiz) ? paket : w.notiz;
+}
+
+/** Schlägt ein englisches Wort nach. Leere Liste: Das Wörterbuch kennt es nicht. */
+async function schlageNach(wort, uebersetzung) {
+  const begriff = L.vereinfacht(wort).replace(/^to /, "");
+  const antwort = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(begriff)}`,
+    { signal: AbortSignal.timeout(10000), referrerPolicy: "no-referrer" });
+  if (antwort.status === 404) return [];
+  if (!antwort.ok) throw new Error(`Status ${antwort.status}`);
+  return L.erklaerungen(await antwort.json(), wort, uebersetzung);
+}
+
+let schlaegtNach = false;
+/** Holt fehlende Erklärungen im Hintergrund, eine nach der anderen, um den Dienst zu schonen. */
+async function ergaenzeErklaerungen() {
+  if (schlaegtNach || !navigator.onLine) return;
+  schlaegtNach = true;
+  const versucht = new Set();
+  let geholt = 0;
+  try {
+    for (;;) {
+      const w = daten.woerter.find((x) => x.sprache === "en" && x.erklaerung === undefined && !ausPaket(x) && !versucht.has(x.id));
+      if (!w) break;
+      versucht.add(w.id);
+      const [erklaerung = ""] = await schlageNach(w.wort, w.ziel === "de" ? w.uebersetzung : "");
+      const stand = daten.woerter.find((x) => x.id === w.id);
+      if (stand && stand.wort === w.wort && stand.erklaerung === undefined) {
+        ersetzen({ ...stand, erklaerung });
+        speichern();
+        geholt++;
+      }
+      await new Promise((weiter) => setTimeout(weiter, 800));
+    }
+  } catch { /* Dienst nicht erreichbar: beim nächsten Start geht es weiter. */ }
+  schlaegtNach = false;
+  if (geholt) zeichneWennRuhig();
+}
+
 const uebersetzungsFehler = () => (navigator.onLine
   ? "Übersetzen klappt gerade nicht. Trag die Übersetzung einfach selbst ein."
   : "Zum Übersetzen brauchst du Internet. Du kannst die Übersetzung auch selbst eintragen.");
@@ -173,6 +222,27 @@ function wortBlatt(vorhanden) {
   const uebersetzung = h("input", { type: "text", value: vorhanden?.uebersetzung ?? "", autocomplete: "off",
     autocapitalize: "none", lang: nach, required: true, id: "feld-uebersetzung" });
   const notiz = h("textarea", { rows: 2, value: vorhanden?.notiz ?? "", placeholder: "Beispielsatz oder Eselsbrücke" });
+  const erklaerung = von === "en" && h("textarea", { rows: 3, value: vorhanden ? erklaerungVon(vorhanden) : "", lang: "en",
+    placeholder: "Was bedeutet das Wort, auf Englisch?" });
+  let bedeutungen = [], welche = 0;
+  // Selbst Geschriebenes nicht überschreiben.
+  let automatisch = erklaerung && erklaerung.value;
+  const setzeErklaerung = (text) => { automatisch = erklaerung.value = text; };
+  const andereBedeutung = h("button", { type: "button", className: "zweit", hidden: true, onclick: () => {
+    welche = (welche + 1) % bedeutungen.length;
+    setzeErklaerung(bedeutungen[welche]);
+  } }, "Andere Bedeutung");
+  async function holeErklaerung(text) {
+    try {
+      const liste = await schlageNach(text, nach === "de" ? uebersetzung.value : "");
+      if (wort.value.trim() !== text || erklaerung.value !== automatisch) return;
+      bedeutungen = liste;
+      welche = 0;
+      setzeErklaerung(liste[0] ?? "");
+      andereBedeutung.hidden = liste.length < 2;
+      erklaerung.placeholder = liste.length ? "" : "Nichts gefunden. Du kannst selbst etwas eintragen.";
+    } catch { erklaerung.placeholder = "Das Wörterbuch ist gerade nicht erreichbar. Du kannst selbst etwas eintragen."; }
+  }
   const quelle = quellenFeld(vorhanden ? quellSchluessel(vorhanden.quelle) : daten.letzteQuelle);
   const auswahl = h("div", { className: "chips", "aria-live": "polite" });
   const knopf = h("button", { type: "button", className: "zweit", onclick: () => hole() }, "Übersetzen");
@@ -200,6 +270,8 @@ function wortBlatt(vorhanden) {
       knopf.disabled = false;
       knopf.textContent = "Übersetzen";
     }
+    // Erst danach, denn die Übersetzung hilft bei der Wahl der Bedeutung.
+    if (erklaerung) holeErklaerung(text);
   }
   wort.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); wort.blur(); hole(); }
@@ -209,12 +281,20 @@ function wortBlatt(vorhanden) {
     e.preventDefault();
     const felder = { wort: wort.value.trim(), uebersetzung: uebersetzung.value.trim(), notiz: notiz.value.trim(), quelle: quelle.lesen() };
     if (!felder.wort || !felder.uebersetzung) return;
+    if (erklaerung) {
+      const text = erklaerung.value.trim();
+      if (!vorhanden) { if (text) felder.erklaerung = text; }
+      // Neues Wort mit alter Erklärung: neu nachschlagen lassen.
+      else if (felder.wort !== vorhanden.wort && text === erklaerungVon(vorhanden)) felder.erklaerung = undefined;
+      else if (text !== erklaerungVon(vorhanden)) felder.erklaerung = text;
+    }
     if (vorhanden) {
       // Der Lernstand kann sich inzwischen durch den Abgleich geändert haben.
       const stand = daten.woerter.find((w) => w.id === vorhanden.id) ?? vorhanden;
       if (stand === vorhanden && !daten.woerter.includes(vorhanden)) daten.woerter = [vorhanden, ...daten.woerter];
       ersetzen(L.geaendert(stand, felder));
       speichern();
+      ergaenzeErklaerungen();
     } else {
       daten.letzteQuelle = quellSchluessel(felder.quelle);
       if (!hinzufuegen([L.neuesWort({ ...felder, sprache: von, ziel: nach })])) {
@@ -232,6 +312,7 @@ function wortBlatt(vorhanden) {
       h("button", { type: "button", className: "zweit", onclick: () => wort.value.trim() && sprich(wort.value, von) }, "🔊 Anhören")),
     !vorhanden && h("p", { className: "hinweis" }, "Gehört statt gelesen? Tippe auf das Mikrofon der iPhone-Tastatur und sprich das Wort."),
     h("label", {}, sprachname(nach), uebersetzung), auswahl,
+    erklaerung && h("label", {}, "Erklärung auf Englisch", erklaerung), erklaerung && andereBedeutung,
     quelle.element,
     h("label", {}, "Notiz", notiz),
     h("button", { className: "haupt" }, "Sichern"),
@@ -341,6 +422,12 @@ function zeichne() {
   $("inhalt").replaceChildren(...BEREICHE[bereich][2]().filter(Boolean));
 }
 
+/** Zeichnet neu, aber stört keine Spiele, offenen Blätter und Eingaben. Danach wird ohnehin neu gezeichnet. */
+function zeichneWennRuhig() {
+  const tippt = document.activeElement?.matches("input, textarea, select");
+  if (!document.body.classList.contains("im-spiel") && !blatt.open && !tippt) zeichne();
+}
+
 /** Filter nach Buch, Film oder Paket. Gilt für Wortliste und Übungen. */
 function filterLeiste(woerter) {
   const alle = quellen(woerter);
@@ -398,11 +485,12 @@ function ansichtUeben() {
       zahl(woerter.filter((w) => L.istFaellig(w)).length, "heute dran"),
       zahl(woerter.filter((w) => w.fach === L.HOECHSTES_FACH).length, "sitzen")),
     h("div", { className: "spiele" }, SPIELE.map((s) => {
-      const fehlen = s.min - woerter.length;
+      const dabei = s.nur ? woerter.filter(s.nur) : woerter;
+      const fehlen = s.min - dabei.length;
       return h("button", { type: "button", className: `spiel ${s.id}`, disabled: fehlen > 0,
-        onclick: () => spiele(s, L.rundeAuswaehlen(woerter, s.laenge)) },
+        onclick: () => spiele(s, L.rundeAuswaehlen(dabei, s.laenge)) },
       h("span", { className: "symbol", "aria-hidden": "true" }, s.symbol),
-      h("span", {}, h("strong", {}, s.titel), h("small", {}, fehlen > 0 ? `Noch ${fehlen} ${fehlen === 1 ? "Wort" : "Wörter"} nötig` : s.text)));
+      h("span", {}, h("strong", {}, s.titel), h("small", {}, fehlen > 0 ? `Noch ${fehlen} ${fehlen === 1 ? "Wort" : "Wörter"} ${s.nur ? "mit Erklärung " : ""}nötig` : s.text)));
     })),
   ];
 }
@@ -421,7 +509,7 @@ function ansichtPakete() {
         h("div", {}, h("h2", {}, p.titel), h("p", {}, p.beschreibung),
           h("small", {}, drin ? `${drin} Wörter in deiner Liste` : `${p.woerter.length} Wörter`),
           h("details", {}, h("summary", {}, "Ansehen"),
-            h("ul", {}, p.woerter.map((w) => h("li", {}, h("b", {}, w.wort), ` – ${w.uebersetzung}`))))),
+            h("ul", {}, p.woerter.map((w) => h("li", {}, h("b", {}, w.wort), ` – ${w.uebersetzung}`, h("small", { lang: "en" }, w.erklaerung)))))),
         drin ? loeschKnopf("Entfernen", () => {
           loesche((w) => quellSchluessel(w.quelle) === quellSchluessel(quelle));
           zeichne();
@@ -463,6 +551,14 @@ function ansichtMehr() {
       h("p", { className: "hinweis" }, "Trag deine Wörter erst danach ein. Die App auf dem Home-Bildschirm hat ihren eigenen Speicher.")),
     h("section", { className: "karte" }, h("h2", {}, "Sprachen"),
       sprachwahl("lernsprache", "muttersprache", "Ich lerne"), sprachwahl("muttersprache", "lernsprache", "Übersetzen in")),
+    h("section", { className: "karte" }, h("h2", {}, "Darstellung"),
+      h("div", { className: "chips" }, Object.entries({ auto: "Automatisch", hell: "Hell", dunkel: "Dunkel" }).map(([wahl, name]) =>
+        h("button", { type: "button", className: "chip", "aria-pressed": String(darstellung() === wahl), onclick: () => {
+          localStorage.setItem(DARSTELLUNG, wahl);
+          stelleDar();
+          zeichne();
+        } }, name))),
+      h("p", { className: "hinweis" }, "Automatisch richtet sich nach der Einstellung deines Geräts.")),
     abgleichKarte(),
     h("section", { className: "karte" }, h("h2", {}, "Sicherung"),
       h("p", { className: "hinweis" }, zugang.schluessel ? "Zusätzlich zum Abgleich kannst du deine Wörter als Datei sichern."
@@ -470,8 +566,8 @@ function ansichtMehr() {
       h("div", { className: "reihe" },
         h("button", { type: "button", className: "haupt", disabled: !daten.woerter.length, onclick: sichereDatei }, "Sichern"),
         h("button", { type: "button", className: "zweit", onclick: () => datei.click() }, "Einlesen")), datei),
-    h("section", { className: "karte" }, h("h2", {}, "Übersetzung"),
-      h("p", { className: "hinweis" }, "Zum Übersetzen geht das eingegebene Wort an den kostenlosen Dienst MyMemory. Alles andere bleibt auf deinem Gerät und, wenn du ihn einrichtest, im Abgleich.")),
+    h("section", { className: "karte" }, h("h2", {}, "Übersetzung und Erklärung"),
+      h("p", { className: "hinweis" }, "Zum Übersetzen geht das eingegebene Wort an den kostenlosen Dienst MyMemory. Englische Erklärungen holt die App für deine eigenen Wörter automatisch vom freien Wörterbuch dictionaryapi.dev, die Texte stammen aus Wiktionary (CC BY-SA). Alles andere bleibt auf deinem Gerät und, wenn du ihn einrichtest, im Abgleich.")),
   ];
 }
 
@@ -517,9 +613,7 @@ async function abgleichen() {
         const alt = daten;
         daten = { ...daten, ...neu };
         try { localStorage.setItem(ABLAGE, JSON.stringify(daten)); } catch (e) { daten = alt; throw e; }
-        // Spiele, offene Blätter und Eingaben nicht stören; danach wird ohnehin neu gezeichnet.
-        const tippt = document.activeElement?.matches("input, textarea, select");
-        if (!document.body.classList.contains("im-spiel") && !blatt.open && !tippt) zeichne();
+        zeichneWennRuhig();
       }
       return neu;
     });
@@ -634,7 +728,12 @@ function spiele(spiel, woerter) {
   else naechste();
 }
 
-const notizZeile = (w) => (w.notiz ? h("p", { className: "notiz" }, w.notiz) : null);
+/** Erklärung und Notiz. Erst nach der Antwort zeigen. */
+function hilfe(w, ohneErklaerung = false) {
+  const erklaerung = ohneErklaerung ? "" : erklaerungVon(w), notiz = notizVon(w);
+  return h("div", { className: "hilfe" }, erklaerung && h("p", { className: "erklaerung", lang: "en" }, erklaerung),
+    notiz && h("p", { className: "notiz" }, notiz));
+}
 
 const AUFGABEN = {
   karten(w, fertig) {
@@ -644,14 +743,15 @@ const AUFGABEN = {
     const karte = h("button", { type: "button", className: "lernkarte", onclick: () => {
       const hinten = karte.classList.toggle("hinten");
       karte.replaceChildren(...(hinten
-        ? [h("strong", {}, w.uebersetzung), notizZeile(w)].filter(Boolean)
+        ? [h("strong", {}, w.uebersetzung), hilfe(w)]
         : [h("strong", {}, w.wort), h("small", {}, "Zum Umdrehen tippen")]));
       knoepfe.style.visibility = "visible";
     } }, h("strong", {}, w.wort), h("small", {}, "Zum Umdrehen tippen"));
     return [karte, hoerKnopf(w), knoepfe];
   },
-  auswahl: (w, fertig) => auswahlAufgabe(w, fertig, false),
-  hoeren: (w, fertig) => auswahlAufgabe(w, fertig, true),
+  auswahl: (w, fertig) => auswahlAufgabe(w, fertig, "lesen"),
+  hoeren: (w, fertig) => auswahlAufgabe(w, fertig, "hoeren"),
+  erklaerung: (w, fertig) => auswahlAufgabe(w, fertig, "raten"),
   schreiben(w, fertig) {
     const eingabe = h("input", { type: "text", autocapitalize: "none", autocomplete: "off", autocorrect: "off", spellcheck: false,
       lang: w.sprache, enterKeyHint: "done", "aria-label": "Deine Antwort", placeholder: `auf ${sprachname(w.sprache)}`, "data-fokus": true });
@@ -666,7 +766,7 @@ const AUFGABEN = {
       pruefen.textContent = "Weiter";
       rueckmeldung.className = `rueckmeldung ${u}`;
       rueckmeldung.replaceChildren(h("strong", {}, u === "richtig" ? `✓ ${w.wort}` : u === "fast" ? `Fast! Genau: ${w.wort}` : `Richtig ist: ${w.wort}`),
-        ...[notizZeile(w)].filter(Boolean));
+        hilfe(w));
       sprich(w.wort, w.sprache);
     }
     return [h("form", { className: "aufgabe", onsubmit: (e) => {
@@ -677,28 +777,40 @@ const AUFGABEN = {
   },
 };
 
-function auswahlAufgabe(w, fertig, nurHoeren) {
+function auswahlAufgabe(w, fertig, art) {
   const frage = h("div", { className: "frage" });
   const zeigeWort = () => frage.replaceChildren(h("h1", {}, w.wort), hoerKnopf(w));
-  if (nurHoeren) {
+  const raten = art === "raten";
+  if (raten) {
+    frage.append(h("p", { className: "raetsel", lang: "en" }, L.verdeckt(erklaerungVon(w), w.wort)));
+  } else if (art === "hoeren") {
     frage.append(h("button", { type: "button", className: "lautsprecher", "aria-label": "Noch einmal anhören", onclick: () => sprich(w.wort, w.sprache) }, "🔊"));
     sprich(w.wort, w.sprache);
   } else zeigeWort();
 
-  const andere = aktuelle().filter((x) => x.id !== w.id).map((x) => x.uebersetzung);
+  const loesung = raten ? w.wort : w.uebersetzung;
+  // Beim Raten sind Wörter mit gleicher Übersetzung als falsche Antwort unfair.
+  const andere = aktuelle().filter((x) => x.id !== w.id && !(raten && L.vereinfacht(x.uebersetzung) === L.vereinfacht(w.uebersetzung)))
+    .map((x) => (raten ? x.wort : x.uebersetzung));
+  const danach = h("div", { "aria-live": "polite" });
   const weiter = h("button", { type: "button", className: "haupt", style: "visibility:hidden" }, "Weiter");
-  const knoepfe = L.antworten(w.uebersetzung, andere).map((text) => h("button", { type: "button", className: "antwort", onclick: (e) => {
-    const richtig = text === w.uebersetzung;
+  const knoepfe = L.antworten(loesung, andere).map((text) => h("button", { type: "button", className: "antwort", onclick: (e) => {
+    const richtig = text === loesung;
     for (const b of knoepfe) {
       b.disabled = true;
-      if (b.textContent === w.uebersetzung) b.classList.add("richtig");
+      if (b.textContent === loesung) b.classList.add("richtig");
     }
     if (!richtig) e.currentTarget.classList.add("falsch");
-    if (nurHoeren) zeigeWort();
+    if (art === "hoeren") zeigeWort();
+    if (raten) {
+      danach.append(h("p", { className: "loesung" }, h("strong", {}, `${w.wort} – ${w.uebersetzung}`), hoerKnopf(w)));
+      sprich(w.wort, w.sprache);
+    }
+    danach.append(hilfe(w, raten));
     weiter.onclick = () => fertig(richtig);
     weiter.style.visibility = "visible";
   } }, text));
-  return [frage, h("div", { className: "antworten" }, knoepfe), weiter];
+  return [frage, h("div", { className: "antworten" }, knoepfe), danach, weiter];
 }
 
 function paare(woerter, beantwortet, ergebnis) {
@@ -745,7 +857,8 @@ function paare(woerter, beantwortet, ergebnis) {
 
 zeichne();
 abgleichen();
-addEventListener("online", () => abgleichen());
+ergaenzeErklaerungen();
+addEventListener("online", () => { abgleichen(); ergaenzeErklaerungen(); });
 // Beim Weglegen sofort hochladen, beim Zurückkommen den Stand des anderen Geräts holen.
 document.addEventListener("visibilitychange", () => abgleichen());
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

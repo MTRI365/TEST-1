@@ -1,8 +1,8 @@
 // Legt die App auf dem iPhone ab, damit sie auch ohne Internet startet.
 // Sie kommt sofort aus dem Speicher; neue Versionen werden im Hintergrund
 // geholt und gelten ab dem nächsten Start.
-const SPEICHER = "vokabeln-2";
-const DATEIEN = ["./", "index.html", "style.css", "app.js", "abgleich.js", "logik.js", "pakete.js",
+const SPEICHER = "vokabeln-3";
+const DATEIEN = ["./", "index.html", "style.css", "darstellung.js", "app.js", "abgleich.js", "logik.js", "pakete.js",
   "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -19,7 +19,7 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  // Übersetzungen gehen immer direkt ins Netz.
+  // Übersetzungen und Erklärungen gehen immer direkt ins Netz.
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   e.respondWith((async () => {
     const speicher = await caches.open(SPEICHER);

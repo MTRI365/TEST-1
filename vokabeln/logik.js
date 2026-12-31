@@ -8,6 +8,7 @@ const TAG = 24 * 60 * 60 * 1000;
 export function neuesWort(daten, jetzt = Date.now()) {
   return {
     id: crypto.randomUUID(), wort: "", uebersetzung: "", notiz: "",
+    // erklaerung (englisch) fehlt, solange noch keine gesucht wurde; "" heißt: es gibt keine.
     quelle: null, // { art: "buch" | "film" | "paket" | "sonstiges", titel: "…" }
     sprache: "en", ziel: "de", fach: 0, faellig: jetzt, erstellt: jetzt, geaendert: jetzt, ...daten,
   };
@@ -121,6 +122,38 @@ export function vorschlaege(antwort, anzahl = 4) {
     .slice(0, anzahl);
 }
 
+/** Wortarten, die zur deutschen Übersetzung passen. Im Deutschen verrät die Schreibweise viel. */
+function passendeWortart(wort, uebersetzung) {
+  if (/^to /i.test(wort)) return "verb";
+  const letztes = uebersetzung.split(/[,;/]/)[0].trim().split(" ").at(-1) ?? "";
+  if (/^\p{Lu}/u.test(letztes)) return "noun";
+  return /(en|ern|eln)$/.test(letztes) ? "verb" : "";
+}
+
+/** Erklärungen aus der Antwort des Wörterbuchs, die passendste zuerst. */
+export function erklaerungen(antwort, wort, uebersetzung = "", anzahl = 12) {
+  const art = passendeWortart(wort, uebersetzung);
+  const gesehen = new Set();
+  return (Array.isArray(antwort) ? antwort : [])
+    .flatMap((eintrag) => eintrag?.meanings ?? [])
+    .flatMap((m) => (m?.definitions ?? []).map((d, i) => ({
+      text: typeof d?.definition === "string" ? d.definition.trim() : "",
+      // Je Wortart steht das Übliche meist vorn, aber die erste Wortart kann eine seltene sein.
+      punkte: (art && m.partOfSpeech === art ? 3 : 0) + (d?.example ? 2 : 0) + (m.synonyms?.length ? 1 : 0) - i / 2
+        + (/^\((obsolete|archaic|dated|rare)/i.test(d?.definition) ? -5 : 0),
+    })))
+    .filter((e) => e.text && e.text.length <= 250 && !gesehen.has(e.text) && gesehen.add(e.text))
+    .map((e) => ({ ...e, punkte: e.punkte - (verdeckt(e.text, wort) === e.text ? 0 : 3) }))
+    .sort((a, b) => b.punkte - a.punkte)
+    .slice(0, anzahl).map((e) => e.text);
+}
+
+/** Ersetzt das gesuchte Wort im Text durch Striche, damit die Erklärung es nicht verrät. */
+export function verdeckt(text, wort) {
+  const kern = vereinfacht(wort).replace(/^to /, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return kern ? text.replace(new RegExp(`(?<!\\p{L})${kern}\\p{L}*`, "giu"), "____") : text;
+}
+
 export const schluessel = (w) => `${w.sprache}|${w.ziel}|${vereinfacht(w.wort)}`;
 
 /** Nur Wörter, die es noch nicht gibt. */
@@ -141,6 +174,7 @@ function wortLesen(w) {
   const erstellt = z(w.erstellt, Date.now());
   return {
     wort: w.wort, uebersetzung: w.uebersetzung, notiz: s(w.notiz),
+    ...(typeof w.erklaerung === "string" && { erklaerung: w.erklaerung }),
     quelle: s(w.quelle?.titel) ? { art: s(w.quelle.art, "sonstiges"), titel: w.quelle.titel } : null,
     sprache: s(w.sprache, "en"), ziel: s(w.ziel, "de"),
     fach: Math.min(Math.max(Math.trunc(z(w.fach, 0)), 0), HOECHSTES_FACH),
@@ -171,6 +205,16 @@ const stand = (w) => w.geaendert ?? w.erstellt;
 /** Stempelt eine Änderung. Immer später als die vorige, auch wenn die Uhr eines Geräts nachgeht. */
 export const geaendert = (w, felder, jetzt = Date.now()) => ({ ...w, ...felder, geaendert: Math.max(jetzt, stand(w) + 1) });
 
+/**
+ * Übernimmt eine Erklärung vom anderen Stand, wenn sie hier noch fehlt. Das Nachschlagen ändert
+ * den Zeitstempel nicht, sonst würde es einen neueren Lernstand vom anderen Gerät überschreiben.
+ */
+function mitErklaerung(w, anderer) {
+  if (anderer.erklaerung === undefined || w.erklaerung === anderer.erklaerung) return w;
+  if (w.erklaerung !== undefined && (stand(w) !== stand(anderer) || w.erklaerung > anderer.erklaerung)) return w;
+  return { ...w, erklaerung: anderer.erklaerung };
+}
+
 const neuer = (a, b) => (stand(a) - stand(b) || a.fach - b.fach || (a.id < b.id ? 1 : -1)) > 0 ? a : b;
 
 /**
@@ -182,7 +226,12 @@ export function zusammenfuehren(a, b) {
   for (const [id, zeit] of Object.entries(b.geloescht ?? {})) geloescht[id] = Math.max(zeit, geloescht[id] ?? 0);
 
   const nachId = new Map();
-  for (const w of [...a.woerter, ...b.woerter]) nachId.set(w.id, nachId.has(w.id) ? neuer(w, nachId.get(w.id)) : w);
+  for (const w of [...a.woerter, ...b.woerter]) {
+    const anderer = nachId.get(w.id);
+    if (!anderer) { nachId.set(w.id, w); continue; }
+    const bleibt = neuer(w, anderer);
+    nachId.set(w.id, mitErklaerung(bleibt, bleibt === w ? anderer : w));
+  }
 
   // Dasselbe Wort auf zwei Geräten angelegt, z. B. durch dasselbe Paket: nur eines behalten.
   const nachWort = new Map();

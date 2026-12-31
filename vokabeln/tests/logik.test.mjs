@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as L from "../logik.js";
-import { PAKETE } from "../pakete.js";
+import { ausPaket, PAKETE } from "../pakete.js";
 
 test("Fach steigt, fällt zurück, und zu frühes Üben hebt es nicht", () => {
   const jetzt = 1_000_000;
@@ -62,7 +62,8 @@ test("Sicherung: hin und zurück, Fremdes wird abgelehnt", () => {
 
 test("Pakete sind vollständig und ohne Doppelte", () => {
   for (const p of PAKETE) {
-    assert.ok(p.woerter.every((w) => w.wort && w.uebersetzung), p.titel);
+    assert.ok(p.woerter.every((w) => w.wort && w.uebersetzung && w.erklaerung && w.notiz), p.titel);
+    for (const w of p.woerter) assert.equal(L.verdeckt(w.erklaerung, w.wort), w.erklaerung, `Erklärung verrät ${w.wort}`);
     assert.equal(new Set(p.woerter.map((w) => w.wort)).size, p.woerter.length, p.titel);
   }
 });
@@ -96,4 +97,31 @@ test("Abgleich: Wörter aus der ersten Version ohne Zeitstempel", () => {
   const { geaendert, ...alt } = w("a", { fach: 2 });
   assert.equal(L.zusammenfuehren({ woerter: [alt] }, { woerter: [] }).woerter[0].fach, 2);
   assert.equal(L.nachAntwort(alt, true, 50).geaendert, 50);
+});
+
+test("Erklärungen: passende Bedeutung zuerst, Wort wird verdeckt", () => {
+  const antwort = [{ word: "stubborn", meanings: [
+    { partOfSpeech: "noun", definitions: [{ definition: "Stubbornness." }, { definition: "A disease of citrus trees." }], synonyms: [] },
+    { partOfSpeech: "adjective", definitions: [{ definition: "Refusing to change one's opinion.", example: "x" }], synonyms: ["obstinate"] }] }];
+  assert.equal(L.erklaerungen(antwort, "stubborn", "stur")[0], "Refusing to change one's opinion.");
+  const run = [{ meanings: [{ partOfSpeech: "noun", definitions: [{ definition: "N" }] }, { partOfSpeech: "verb", definitions: [{ definition: "V" }] }] }];
+  assert.equal(L.erklaerungen(run, "run", "der Lauf")[0], "N");
+  assert.equal(L.erklaerungen(run, "to run", "")[0], "V");
+  assert.equal(L.erklaerungen(run, "run", "laufen")[0], "V");
+  assert.deepEqual(L.erklaerungen({ title: "No Definitions Found" }, "x"), []);
+  assert.equal(L.verdeckt("Runs fast, a runner; prune", "to run"), "____ fast, a ____; prune");
+});
+
+test("Abgleich: Erklärung geht nicht verloren und überschreibt keinen Lernstand", () => {
+  // Gerät A hat nachgeschlagen, Gerät B inzwischen gelernt, noch mit der alten Version.
+  const e = beide({ woerter: [w("a", { erklaerung: "text" })] }, { woerter: [w("a", { fach: 2, geaendert: 9 })] });
+  assert.deepEqual([e.woerter[0].fach, e.woerter[0].erklaerung], [2, "text"]);
+  assert.equal(beide({ woerter: [w("a", { erklaerung: "" })] }, { woerter: [w("a", { erklaerung: "text" })] }).woerter[0].erklaerung, "text");
+  // Bewusst geleert: bleibt leer.
+  assert.equal(beide({ woerter: [w("a", { erklaerung: "", geaendert: 9 })] }, { woerter: [w("a", { erklaerung: "text" })] }).woerter[0].erklaerung, "");
+});
+
+test("Ältere Paketwörter finden ihre Erklärung im Paket", () => {
+  assert.ok(ausPaket({ wort: "yeast", quelle: { art: "paket", titel: "Biotechnologie" } }).erklaerung);
+  assert.equal(ausPaket({ wort: "yeast", quelle: { art: "buch", titel: "Biotechnologie" } }), undefined);
 });

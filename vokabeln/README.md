@@ -13,7 +13,8 @@ Wörter erst danach eintragen, denn die App auf dem Home-Bildschirm hat einen ei
 ## Gut zu wissen
 
 - Ohne Abgleich liegen die Wörter nur auf dem Gerät. Unter „Mehr“ kannst du sie sichern und wieder einlesen.
-- Lernen geht ohne Internet. Nur das Übersetzen neuer Wörter braucht eine Verbindung: Das Wort geht dann an den kostenlosen Dienst [MyMemory](https://mymemory.translated.net/).
+- Lernen geht ohne Internet. Nur das Übersetzen und Erklären neuer Wörter braucht eine Verbindung: Das Wort geht dann an die kostenlosen Dienste [MyMemory](https://mymemory.translated.net/) und [Free Dictionary API](https://dictionaryapi.dev/).
+- Die Erklärungen eigener Wörter stammen aus [Wiktionary](https://en.wiktionary.org/) (CC BY-SA) und lassen sich in der App ändern. Die der Pakete stehen fest in `pakete.js`.
 
 ## Abgleich zwischen iPhone und iPad
 
@@ -29,6 +30,7 @@ Der Zugangsschlüssel gilt höchstens ein Jahr und bleibt auf dem Gerät. Er geh
 | Datei | Aufgabe |
 | --- | --- |
 | `index.html`, `style.css` | Gerüst und Aussehen |
+| `darstellung.js` | Hell, dunkel oder wie das Gerät |
 | `app.js` | Ansichten, Spiele, Speichern |
 | `logik.js` | Lernregeln (wann ein Wort wiederkommt, was als richtig gilt) |
 | `abgleich.js` | Liest und schreibt den Stand bei GitHub |
