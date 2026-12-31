@@ -12,8 +12,17 @@ Wörter erst danach eintragen, denn die App auf dem Home-Bildschirm hat einen ei
 
 ## Gut zu wissen
 
-- Die Wörter liegen nur auf dem iPhone. Unter „Mehr“ kannst du sie sichern und wieder einlesen.
+- Ohne Abgleich liegen die Wörter nur auf dem Gerät. Unter „Mehr“ kannst du sie sichern und wieder einlesen.
 - Lernen geht ohne Internet. Nur das Übersetzen neuer Wörter braucht eine Verbindung: Das Wort geht dann an den kostenlosen Dienst [MyMemory](https://mymemory.translated.net/).
+
+## Abgleich zwischen iPhone und iPad
+
+Die Wörter liegen in der Datei `woerter.json` im privaten Projekt `vokabeln-daten`. Bei jeder Änderung und jedem Öffnen führt die App beide Stände zusammen, je Wort gilt die jüngste Änderung.
+
+1. Einmalig das private Projekt `vokabeln-daten` bei GitHub anlegen.
+2. Auf jedem Gerät unter „Mehr“ den Schritten bei „Abgleich iPhone und iPad“ folgen.
+
+Der Zugangsschlüssel gilt höchstens ein Jahr und bleibt auf dem Gerät. Er gehört nie in dieses öffentliche Projekt. Geht ein Gerät verloren, den Schlüssel [bei GitHub löschen](https://github.com/settings/personal-access-tokens).
 
 ## Dateien
 
@@ -22,6 +31,7 @@ Wörter erst danach eintragen, denn die App auf dem Home-Bildschirm hat einen ei
 | `index.html`, `style.css` | Gerüst und Aussehen |
 | `app.js` | Ansichten, Spiele, Speichern |
 | `logik.js` | Lernregeln (wann ein Wort wiederkommt, was als richtig gilt) |
+| `abgleich.js` | Liest und schreibt den Stand bei GitHub |
 | `pakete.js` | Vokabelpakete, hier lassen sich eigene ergänzen |
 | `sw.js` | Lässt die App ohne Internet starten |
 
