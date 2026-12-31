@@ -1,5 +1,6 @@
 import * as L from "./logik.js";
 import { PAKETE } from "./pakete.js";
+import { Abgleichfehler, ORT, pruefeZugang, gleicheAb } from "./abgleich.js";
 
 const SPRACHEN = {
   en: ["Englisch", "en-US"], de: ["Deutsch", "de-DE"], fr: ["Französisch", "fr-FR"], es: ["Spanisch", "es-ES"],
@@ -19,7 +20,7 @@ const SPIELE = [
 // ---------- Speicher ----------
 
 const ABLAGE = "vokabeln.v1";
-const LEER = { lernsprache: "en", muttersprache: "de", letzteQuelle: "", woerter: [] };
+const LEER = { lernsprache: "en", muttersprache: "de", letzteQuelle: "", woerter: [], geloescht: {} };
 let daten = laden();
 
 function laden() {
@@ -37,6 +38,7 @@ function laden() {
 function speichern() {
   try {
     localStorage.setItem(ABLAGE, JSON.stringify(daten));
+    planeAbgleich();
     return true;
   } catch {
     melde("Speichern hat nicht geklappt. Ist der Speicher voll?");
@@ -54,6 +56,15 @@ function hinzufuegen(woerter) {
 }
 
 const ersetzen = (wort) => { daten.woerter = daten.woerter.map((w) => (w.id === wort.id ? wort : w)); };
+/** Löscht Wörter und merkt sich das, damit sie nicht von einem anderen Gerät zurückkommen. */
+function loesche(passt) {
+  const jetzt = Date.now();
+  const geloescht = { ...daten.geloescht };
+  for (const w of daten.woerter.filter(passt)) geloescht[w.id] = Math.max(jetzt, w.geaendert ?? 0);
+  daten.woerter = daten.woerter.filter((w) => !passt(w));
+  daten.geloescht = geloescht;
+  speichern();
+}
 const aktuelle = () => daten.woerter.filter((w) => w.sprache === daten.lernsprache && w.ziel === daten.muttersprache);
 const quellSchluessel = (q) => (q ? `${q.art}:${q.titel}` : "");
 
@@ -199,7 +210,10 @@ function wortBlatt(vorhanden) {
     const felder = { wort: wort.value.trim(), uebersetzung: uebersetzung.value.trim(), notiz: notiz.value.trim(), quelle: quelle.lesen() };
     if (!felder.wort || !felder.uebersetzung) return;
     if (vorhanden) {
-      ersetzen({ ...vorhanden, ...felder });
+      // Der Lernstand kann sich inzwischen durch den Abgleich geändert haben.
+      const stand = daten.woerter.find((w) => w.id === vorhanden.id) ?? vorhanden;
+      if (stand === vorhanden && !daten.woerter.includes(vorhanden)) daten.woerter = [vorhanden, ...daten.woerter];
+      ersetzen(L.geaendert(stand, felder));
       speichern();
     } else {
       daten.letzteQuelle = quellSchluessel(felder.quelle);
@@ -222,8 +236,7 @@ function wortBlatt(vorhanden) {
     h("label", {}, "Notiz", notiz),
     h("button", { className: "haupt" }, "Sichern"),
     vorhanden && loeschKnopf("Wort löschen", () => {
-      daten.woerter = daten.woerter.filter((w) => w.id !== vorhanden.id);
-      speichern();
+      loesche((w) => w.id === vorhanden.id);
       blatt.close();
       zeichne();
     })));
@@ -410,8 +423,7 @@ function ansichtPakete() {
           h("details", {}, h("summary", {}, "Ansehen"),
             h("ul", {}, p.woerter.map((w) => h("li", {}, h("b", {}, w.wort), ` – ${w.uebersetzung}`))))),
         drin ? loeschKnopf("Entfernen", () => {
-          daten.woerter = daten.woerter.filter((w) => quellSchluessel(w.quelle) !== quellSchluessel(quelle));
-          speichern();
+          loesche((w) => quellSchluessel(w.quelle) === quellSchluessel(quelle));
           zeichne();
         }) : h("button", { type: "button", className: "haupt", onclick: () => {
           const n = hinzufuegen(p.woerter.map((w) => L.neuesWort({ ...w, quelle })));
@@ -445,24 +457,133 @@ function ansichtMehr() {
 
   return [
     h("h1", {}, "Mehr"),
-    !alsApp && h("section", { className: "karte" }, h("h2", {}, "Als App aufs iPhone"),
+    !alsApp && h("section", { className: "karte" }, h("h2", {}, "Als App auf iPhone und iPad"),
       h("ol", {}, h("li", {}, "Diese Seite in Safari öffnen."), h("li", {}, "Auf „Teilen“ tippen (Quadrat mit Pfeil)."),
         h("li", {}, "„Zum Home-Bildschirm“ wählen und hinzufügen.")),
       h("p", { className: "hinweis" }, "Trag deine Wörter erst danach ein. Die App auf dem Home-Bildschirm hat ihren eigenen Speicher.")),
     h("section", { className: "karte" }, h("h2", {}, "Sprachen"),
       sprachwahl("lernsprache", "muttersprache", "Ich lerne"), sprachwahl("muttersprache", "lernsprache", "Übersetzen in")),
+    abgleichKarte(),
     h("section", { className: "karte" }, h("h2", {}, "Sicherung"),
-      h("p", { className: "hinweis" }, "Deine Wörter liegen nur auf diesem iPhone. Wenn du die App löschst, sind sie ohne Sicherung weg."),
+      h("p", { className: "hinweis" }, zugang.schluessel ? "Zusätzlich zum Abgleich kannst du deine Wörter als Datei sichern."
+        : "Deine Wörter liegen nur auf diesem Gerät. Wenn du die App löschst, sind sie ohne Sicherung weg."),
       h("div", { className: "reihe" },
         h("button", { type: "button", className: "haupt", disabled: !daten.woerter.length, onclick: sichereDatei }, "Sichern"),
         h("button", { type: "button", className: "zweit", onclick: () => datei.click() }, "Einlesen")), datei),
     h("section", { className: "karte" }, h("h2", {}, "Übersetzung"),
-      h("p", { className: "hinweis" }, "Zum Übersetzen geht das eingegebene Wort an den kostenlosen Dienst MyMemory. Alles andere bleibt auf dem iPhone.")),
+      h("p", { className: "hinweis" }, "Zum Übersetzen geht das eingegebene Wort an den kostenlosen Dienst MyMemory. Alles andere bleibt auf deinem Gerät und, wenn du ihn einrichtest, im Abgleich.")),
   ];
 }
 
+// ---------- Abgleich ----------
+
+// Der Zugangsschlüssel liegt nur auf diesem Gerät: nicht in der Sicherung, nicht im Abgleich.
+const ZUGANG = "vokabeln.abgleich";
+const SCHLUESSEL_ANLEGEN = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({
+  name: "Vokabel-App", description: "Abgleich der Vokabel-App", expires_in: "366", contents: "write" })}`;
+let zugang = zugangLaden();
+let laeuft = false, nochmal = false, abgleichUhr;
+
+function zugangLaden() {
+  try { return JSON.parse(localStorage.getItem(ZUGANG)) ?? {}; } catch { return {}; }
+}
+function zugangMerken(neu) {
+  zugang = neu;
+  try { localStorage.setItem(ZUGANG, JSON.stringify(neu)); } catch { melde("Speichern hat nicht geklappt. Ist der Speicher voll?"); }
+  const karte = $("abgleich");
+  // Nicht neu zeichnen, während dort jemand tippt.
+  if (karte && !karte.contains(document.activeElement)) karte.replaceWith(abgleichKarte());
+}
+
+/** Wartet kurz, damit eine Übungsrunde nicht jede Antwort einzeln hochlädt. */
+function planeAbgleich(warten = 4000) {
+  if (!zugang.schluessel) return;
+  clearTimeout(abgleichUhr);
+  abgleichUhr = setTimeout(abgleichen, warten);
+}
+
+async function abgleichen() {
+  clearTimeout(abgleichUhr);
+  if (!zugang.schluessel || !navigator.onLine) return;
+  if (laeuft) { nochmal = true; return; }
+  laeuft = true;
+  const { schluessel } = zugang;
+  try {
+    await gleicheAb(schluessel, (fern) => {
+      if (zugang.schluessel !== schluessel) return null; // inzwischen getrennt
+      const vorher = L.alsDatei(L.zusammenfuehren(daten, { woerter: [] }));
+      const neu = L.zusammenfuehren(daten, fern);
+      if (L.alsDatei(neu) !== vorher) {
+        const alt = daten;
+        daten = { ...daten, ...neu };
+        try { localStorage.setItem(ABLAGE, JSON.stringify(daten)); } catch (e) { daten = alt; throw e; }
+        // Spiele, offene Blätter und Eingaben nicht stören; danach wird ohnehin neu gezeichnet.
+        const tippt = document.activeElement?.matches("input, textarea, select");
+        if (!document.body.classList.contains("im-spiel") && !blatt.open && !tippt) zeichne();
+      }
+      return neu;
+    });
+    if (zugang.schluessel === schluessel) zugangMerken({ schluessel, zuletzt: Date.now() });
+  } catch (e) {
+    if (zugang.schluessel === schluessel) {
+      zugangMerken({ ...zugang, fehler: e instanceof Abgleichfehler ? e.message : "GitHub ist gerade nicht erreichbar. Die App versucht es später wieder." });
+    }
+  } finally {
+    laeuft = false;
+    if (nochmal) { nochmal = false; planeAbgleich(1000); }
+  }
+}
+
+function abgleichKarte() {
+  const titel = h("h2", {}, "Abgleich iPhone und iPad");
+  if (zugang.schluessel) {
+    const jetzt = h("button", { type: "button", className: "haupt", onclick: async () => {
+      jetzt.disabled = true;
+      jetzt.textContent = "Gleiche ab …";
+      jetzt.blur();
+      if (!navigator.onLine) melde("Dafür brauchst du Internet.");
+      await abgleichen();
+      $("abgleich")?.replaceWith(abgleichKarte());
+    } }, "Jetzt abgleichen");
+    return h("section", { className: "karte", id: "abgleich" }, titel,
+      zugang.fehler ? h("p", { className: "warnung", role: "alert" }, zugang.fehler)
+        : h("p", { className: "hinweis" }, zugang.zuletzt
+          ? `Zuletzt abgeglichen: ${new Date(zugang.zuletzt).toLocaleString("de", { dateStyle: "short", timeStyle: "short" })}`
+          : "Verbunden."),
+      jetzt,
+      loeschKnopf("Auf diesem Gerät trennen", () => { document.activeElement?.blur(); zugangMerken({}); zeichne(); }));
+  }
+  const feld = h("input", { type: "password", autocomplete: "off", autocapitalize: "none", spellcheck: false, required: true, placeholder: "github_pat_…" });
+  const knopf = h("button", { className: "haupt" }, "Verbinden");
+  const hinweis = h("p", { className: "warnung", role: "alert" });
+  return h("section", { className: "karte", id: "abgleich" }, titel,
+    h("p", { className: "hinweis" }, `Wörter und Lernstand landen in deinem privaten GitHub-Projekt „${ORT.projekt}“. Richte das auf jedem Gerät einmal ein.`),
+    h("ol", {},
+      h("li", {}, h("a", { href: SCHLUESSEL_ANLEGEN, target: "_blank", rel: "noopener" }, "Schlüssel bei GitHub anlegen")),
+      h("li", {}, "Dort „Only select repositories“ und ", h("b", {}, ORT.projekt), " wählen, dann „Generate token“."),
+      h("li", {}, "Den Schlüssel kopieren und hier einfügen.")),
+    h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const schluessel = feld.value.trim();
+      if (!schluessel) return;
+      knopf.disabled = true;
+      hinweis.textContent = "";
+      try {
+        await pruefeZugang(schluessel);
+        document.activeElement?.blur();
+        feld.value = "";
+        zugangMerken({ schluessel });
+        await abgleichen();
+        zeichne();
+        if (!zugang.fehler) melde("Verbunden. Deine Wörter sind abgeglichen.");
+      } catch (f) {
+        hinweis.textContent = f instanceof Abgleichfehler ? f.message : "GitHub ist gerade nicht erreichbar. Bist du online?";
+      } finally { knopf.disabled = false; }
+    } }, h("label", {}, "Zugangsschlüssel", feld), hinweis, knopf));
+}
+
 async function sichereDatei() {
-  const text = JSON.stringify({ app: "vokabeln", version: 1, woerter: daten.woerter }, null, 2);
+  const text = L.alsDatei({ woerter: daten.woerter });
   const datei = new File([text], `Vokabeln-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
   if (navigator.canShare?.({ files: [datei] })) {
     try { await navigator.share({ files: [datei] }); } catch (e) { if (e.name !== "AbortError") melde("Sichern hat nicht geklappt."); }
@@ -623,4 +744,8 @@ function paare(woerter, beantwortet, ergebnis) {
 // ---------- Start ----------
 
 zeichne();
+abgleichen();
+addEventListener("online", () => abgleichen());
+// Beim Weglegen sofort hochladen, beim Zurückkommen den Stand des anderen Geräts holen.
+document.addEventListener("visibilitychange", () => abgleichen());
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

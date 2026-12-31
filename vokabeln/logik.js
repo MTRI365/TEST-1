@@ -9,7 +9,7 @@ export function neuesWort(daten, jetzt = Date.now()) {
   return {
     id: crypto.randomUUID(), wort: "", uebersetzung: "", notiz: "",
     quelle: null, // { art: "buch" | "film" | "paket" | "sonstiges", titel: "…" }
-    sprache: "en", ziel: "de", fach: 0, faellig: jetzt, erstellt: jetzt, ...daten,
+    sprache: "en", ziel: "de", fach: 0, faellig: jetzt, erstellt: jetzt, geaendert: jetzt, ...daten,
   };
 }
 
@@ -20,7 +20,7 @@ export function nachAntwort(w, richtig, jetzt = Date.now()) {
   // schnellen Runden "gelernt", obwohl es noch nicht sitzt.
   if (richtig && !istFaellig(w, jetzt)) return w;
   const fach = richtig ? Math.min(w.fach + 1, HOECHSTES_FACH) : 0;
-  return { ...w, fach, faellig: jetzt + TAGE_PRO_FACH[fach] * TAG };
+  return geaendert(w, { fach, faellig: jetzt + TAGE_PRO_FACH[fach] * TAG }, jetzt);
 }
 
 export function mische(liste) {
@@ -129,17 +129,80 @@ export function nurNeue(woerter, vorhanden) {
   return woerter.filter((w) => !bekannt.has(schluessel(w)) && bekannt.add(schluessel(w)));
 }
 
-/** Liest eine Sicherungsdatei. Wirft einen Fehler, wenn sie nicht passt. */
-export function sicherungLesen(text) {
+function dateiLesen(text) {
   const daten = JSON.parse(text);
-  if (daten?.app !== "vokabeln" || !Array.isArray(daten.woerter)) throw new Error("Keine Vokabel-Sicherung");
+  if (daten?.app !== "vokabeln" || !Array.isArray(daten.woerter)) throw new Error("Keine Vokabel-Datei");
+  return daten;
+}
+
+function wortLesen(w) {
   const s = (x, sonst = "") => (typeof x === "string" ? x : sonst);
   const z = (x, sonst) => (Number.isFinite(x) ? x : sonst);
-  return daten.woerter.filter((w) => s(w?.wort).trim() && s(w?.uebersetzung).trim()).map((w) => neuesWort({
+  const erstellt = z(w.erstellt, Date.now());
+  return {
     wort: w.wort, uebersetzung: w.uebersetzung, notiz: s(w.notiz),
     quelle: s(w.quelle?.titel) ? { art: s(w.quelle.art, "sonstiges"), titel: w.quelle.titel } : null,
     sprache: s(w.sprache, "en"), ziel: s(w.ziel, "de"),
     fach: Math.min(Math.max(Math.trunc(z(w.fach, 0)), 0), HOECHSTES_FACH),
-    faellig: z(w.faellig, Date.now()), erstellt: z(w.erstellt, Date.now()),
-  }));
+    faellig: z(w.faellig, Date.now()), erstellt, geaendert: z(w.geaendert, erstellt),
+  };
 }
+const brauchbar = (w) => [w?.wort, w?.uebersetzung].every((t) => typeof t === "string" && t.trim());
+
+/** Liest eine Sicherungsdatei. Wirft einen Fehler, wenn sie nicht passt. */
+export const sicherungLesen = (text) => dateiLesen(text).woerter.filter(brauchbar)
+  // Neue Kennung: So kommt ein gelöschtes Wort beim Einlesen wirklich zurück.
+  .map((w) => neuesWort(wortLesen(w)));
+
+/** Liest den geteilten Stand. Wirft einen Fehler, wenn die Datei nicht passt. */
+export function abgleichLesen(text) {
+  const daten = dateiLesen(text);
+  return {
+    woerter: daten.woerter.filter((w) => brauchbar(w) && typeof w.id === "string").map((w) => ({ id: w.id, ...wortLesen(w) })),
+    geloescht: Object.fromEntries(Object.entries(daten.geloescht ?? {}).filter(([, zeit]) => Number.isFinite(zeit))),
+  };
+}
+
+// ---------- Abgleich zwischen Geräten ----------
+
+/** Zeitpunkt der letzten Änderung. Wörter aus älteren Versionen haben noch keinen. */
+const stand = (w) => w.geaendert ?? w.erstellt;
+
+/** Stempelt eine Änderung. Immer später als die vorige, auch wenn die Uhr eines Geräts nachgeht. */
+export const geaendert = (w, felder, jetzt = Date.now()) => ({ ...w, ...felder, geaendert: Math.max(jetzt, stand(w) + 1) });
+
+const neuer = (a, b) => (stand(a) - stand(b) || a.fach - b.fach || (a.id < b.id ? 1 : -1)) > 0 ? a : b;
+
+/**
+ * Führt zwei Stände zusammen. Je Wort gilt die jüngste Änderung, Löschungen eingeschlossen.
+ * Das Ergebnis hängt nicht von der Reihenfolge ab, damit alle Geräte beim selben Stand landen.
+ */
+export function zusammenfuehren(a, b) {
+  const geloescht = { ...a.geloescht };
+  for (const [id, zeit] of Object.entries(b.geloescht ?? {})) geloescht[id] = Math.max(zeit, geloescht[id] ?? 0);
+
+  const nachId = new Map();
+  for (const w of [...a.woerter, ...b.woerter]) nachId.set(w.id, nachId.has(w.id) ? neuer(w, nachId.get(w.id)) : w);
+
+  // Dasselbe Wort auf zwei Geräten angelegt, z. B. durch dasselbe Paket: nur eines behalten.
+  const nachWort = new Map();
+  for (const w of nachId.values()) {
+    if ((geloescht[w.id] ?? -1) >= stand(w)) continue;
+    const anderes = nachWort.get(schluessel(w));
+    if (!anderes) { nachWort.set(schluessel(w), w); continue; }
+    const bleibt = neuer(w, anderes);
+    const weg = bleibt === w ? anderes : w;
+    geloescht[weg.id] = Math.max(stand(weg), geloescht[weg.id] ?? 0);
+    nachWort.set(schluessel(w), bleibt);
+  }
+  const woerter = [...nachWort.values()].sort((x, y) => y.erstellt - x.erstellt || (x.id < y.id ? -1 : 1));
+  // Feste Reihenfolge, damit gleiche Stände auch als Text gleich sind.
+  return { woerter, geloescht: Object.fromEntries(Object.entries(geloescht).sort(([x], [y]) => (x < y ? -1 : 1))) };
+}
+
+/** Text der Datei, die zwischen den Geräten geteilt wird. */
+export const alsDatei = ({ woerter, geloescht }) => JSON.stringify({
+  app: "vokabeln", version: 2,
+  woerter: woerter.map((w) => Object.fromEntries(Object.entries(w).sort(([x], [y]) => (x < y ? -1 : 1)))),
+  geloescht: geloescht ?? {},
+}, null, 1);

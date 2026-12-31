@@ -156,3 +156,24 @@ dialog .unten { position: sticky; bottom: 0; display: grid; }
 }
 #meldung.da { transform: translate(-50%, 0); visibility: visible; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.warnung { color: var(--rot); font-size: 15px; }
+.warnung:empty { display: none; }
+.karte form { display: flex; flex-direction: column; gap: 12px; }
+.karte form .haupt { flex: none; }
+.karte > .haupt, .karte > .gefahr { flex: none; }
+a { color: var(--akzent); }
+.karte li { padding: 4px 0; }
+
+/* iPad: Platz nutzen, aber beim Üben nicht zu breit werden */
+@media (min-width: 740px) {
+  main { max-width: 960px; padding-inline: 32px; }
+  .im-spiel main { max-width: 640px; }
+  .spiele, .liste { display: grid; grid-template-columns: 1fr 1fr; }
+  .spiele { align-items: start; }
+  .chips.scroll { margin: 0; padding-inline: 2px; }
+  .liste li:nth-child(odd) { border-right: 1px solid var(--linie); }
+  dialog { margin: auto; border-radius: 24px; }
+  #leiste { justify-content: center; }
+  #leiste button { max-width: 160px; }
+}

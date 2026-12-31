@@ -1,12 +1,12 @@
 // Legt die App auf dem iPhone ab, damit sie auch ohne Internet startet.
 // Sie kommt sofort aus dem Speicher; neue Versionen werden im Hintergrund
 // geholt und gelten ab dem nächsten Start.
-const SPEICHER = "vokabeln-1";
-const DATEIEN = ["./", "index.html", "style.css", "app.js", "logik.js", "pakete.js",
+const SPEICHER = "vokabeln-2";
+const DATEIEN = ["./", "index.html", "style.css", "app.js", "abgleich.js", "logik.js", "pakete.js",
   "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SPEICHER).then((c) => c.addAll(DATEIEN)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SPEICHER).then((c) => c.addAll(DATEIEN.map((d) => new Request(d, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
